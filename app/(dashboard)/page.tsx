@@ -1,55 +1,101 @@
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { File, PlusCircle } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { ProductsTable } from './products-table';
-import { getProducts } from '@/lib/db';
+"use client";
 
-export default async function ProductsPage(
-  props: {
-    searchParams: Promise<{ q: string; offset: string }>;
+import { useEffect, useState } from "react";
+
+type Doc = {
+  id: string;
+  pdf_name: string;
+  size_bytes: number;
+  uploaded_by?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export default function DashboardPage() {
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  async function refresh() {
+    const r = await fetch("/api/pdfs", { cache: "no-store" });
+    const j = await r.json();
+    setDocs(j.items || []);
   }
-) {
-  const searchParams = await props.searchParams;
-  const search = searchParams.q ?? '';
-  const offset = searchParams.offset ?? 0;
-  const { products, newOffset, totalProducts } = await getProducts(
-    search,
-    Number(offset)
-  );
+
+  useEffect(() => { refresh(); }, []);
+
+  async function onUpload(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const input = e.currentTarget.elements.namedItem("file") as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    const fd = new FormData();
+    fd.append("file", file);
+
+    setBusy(true);
+    try {
+      const r = await fetch("/api/pdfs", { method: "POST", body: fd });
+      if (!r.ok) throw new Error(await r.text());
+      await refresh();
+      input.value = "";
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onDelete(id: string) {
+    if (!confirm("Delete this PDF record?")) return;
+    const r = await fetch(`/api/pdfs/${id}`, { method: "DELETE" });
+    if (!r.ok) return alert("Delete failed");
+    await refresh();
+  }
 
   return (
-    <Tabs defaultValue="all">
-      <div className="flex items-center">
-        <TabsList>
-          <TabsTrigger value="all">All</TabsTrigger>
-          <TabsTrigger value="active">Active</TabsTrigger>
-          <TabsTrigger value="draft">Draft</TabsTrigger>
-          <TabsTrigger value="archived" className="hidden sm:flex">
-            Archived
-          </TabsTrigger>
-        </TabsList>
-        <div className="ml-auto flex items-center gap-2">
-          <Button size="sm" variant="outline" className="h-8 gap-1">
-            <File className="h-3.5 w-3.5" />
-            <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
-              Export
-            </span>
-          </Button>
-          <Button size="sm" className="h-8 gap-1">
-            <PlusCircle className="h-3.5 w-3.5" />
-            <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">
-              Add Product
-            </span>
-          </Button>
+    <div className="p-6 space-y-8 max-w-4xl mx-auto">
+      <section className="border rounded-xl p-4">
+        <h2 className="text-lg font-semibold mb-3">Add a PDF</h2>
+        <form onSubmit={onUpload} className="flex items-center gap-3">
+          <input name="file" type="file" accept="application/pdf" required
+                 className="file:mr-3 file:px-3 file:py-2 file:border file:rounded file:bg-white" />
+          <button disabled={busy} className="px-4 py-2 rounded border hover:bg-gray-50 disabled:opacity-50">
+            {busy ? "Uploading…" : "Upload"}
+          </button>
+        </form>
+      </section>
+
+      <section className="border rounded-xl p-4">
+        <h2 className="text-lg font-semibold mb-3">Uploaded PDFs</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="bg-gray-50">
+                <th className="border p-2 text-left">PDF Name</th>
+                <th className="border p-2 text-right">Size (KB)</th>
+                <th className="border p-2">Uploaded By</th>
+                <th className="border p-2">Updated</th>
+                <th className="border p-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {docs.length ? docs.map(d => (
+                <tr key={d.id}>
+                  <td className="border p-2">{d.pdf_name}</td>
+                  <td className="border p-2 text-right">{Math.max(1, Math.round(d.size_bytes/1024))}</td>
+                  <td className="border p-2 text-center">{d.uploaded_by ?? "—"}</td>
+                  <td className="border p-2">{new Date(d.updated_at).toLocaleString()}</td>
+                  <td className="border p-2">
+                    <button onClick={() => onDelete(d.id)} className="px-3 py-1 rounded border hover:bg-gray-50">
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              )) : (
+                <tr><td className="border p-2 text-center" colSpan={5}>No PDFs yet.</td></tr>
+              )}
+            </tbody>
+          </table>
         </div>
-      </div>
-      <TabsContent value="all">
-        <ProductsTable
-          products={products}
-          offset={newOffset ?? 0}
-          totalProducts={totalProducts}
-        />
-      </TabsContent>
-    </Tabs>
+      </section>
+    </div>
   );
 }
