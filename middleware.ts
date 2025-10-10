@@ -1,6 +1,10 @@
+// middleware.ts
 export { auth as middleware } from '@/lib/auth';
 
-// Don't invoke Middleware on some paths
+// Run middleware ONLY on these routes
 export const config = {
-  matcher: ['/((?!api|_next/static|_next/image|favicon.ico).*)']
+  matcher: [
+    '/dashboard/:path*',  // all dashboard pages
+    '/api/pdfs/:path*',   // your upload/list/delete endpoints
+  ],
 };
